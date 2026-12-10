@@ -1,5 +1,11 @@
 # HANDOFF — 더보다 진단 체크 기록
 
+## 2026-12-10 배포(노트북, Claude — 사장님 승인 "그 주소로 올려")
+- 주소: **https://nuguliguli-sketch.github.io/theboda-check-app/** — 공개 저장소 `nuguliguli-sketch/theboda-check-app`, `main` = 코드, `gh-pages` = 빌드 결과만.
+- 배포하는 법: 커밋 → `git push` → `npm run deploy`(시험 · 빌드 → gh-pages 강제 올림). Actions 자동 배포는 로그인 권한(workflow) 문제로 쓰지 않음.
+- 확인: 주소 200, 375px 첫 화면 · 새 진단 체크 창, 오프라인 저장본 12개 파일(서비스 워커 작동), 콘솔 오류 0. 실제 안드로이드 설치 · 카메라는 아직(사전 진단 체크 12/14~17 — 아래 실기 확인 목록).
+- 커밋 이메일 = GitHub noreply(이 저장소 설정만).
+
 ## 2026-12-09 밤 검토 고침(노트북, 커밋 안 함)
 
 ### 한 것(검토 지적 1~7)
@@ -19,7 +25,7 @@
 - [ ] 그 밖: 홈 화면에 추가 · 카메라 방향(눕혀 찍기) · 말로 적기 · 인터넷 없이 열기 · USB/Quick Share로 PC에 옮기기 · PC에서 사진 수 확인.
 
 ### 남은 것
-1. **배포 — 사장님 승인 필요.** GitHub 저장소(공개 여부 포함)와 GitHub Pages 주소를 정해야 한다. 주소가 정해지면 README 「휴대폰에 설치하기」에 적는다.
+1. ~~배포~~ — 2026-12-10 끝남(맨 위 절).
 2. 사무실 도구(theboda-renovation `tools/app_to_report.py`)가 견본 zip(`test-output/sample-export.zip`, 이름에 시각 · 지운 기록에 `number` 칸이 더해짐)을 읽는지 맞춰 보기.
 
 ## 2026-12-09 첫 판(노트북, 커밋 안 함)

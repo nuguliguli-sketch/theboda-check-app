@@ -6,7 +6,8 @@
 ## 꼭 지킬 것
 - **공개 저장소가 될 수 있다 — 실제 고객 · 주소 · 단지 이름 · 업체 이름 · 동호수 · 사진을 어디에도 넣지 않는다**(코드 · 시험 · 예시 글 · 시험 그림 모두). 시험 자료는 지어낸 이름(예: 「한빛아파트 시험」)과 스크립트로 그린 시험 평면도만. `test-output/` · `test-fixtures/`는 git에 넣지 않는다.
 - **이 앱은 다른 회사의 점검 기록 앱을 복사해 만들었다. 원본은 그 회사의 제품이다** — 원본 폴더는 읽기만 하고 고치지 않는다. 원본 회사 이름 · 로고 · 색 · 그 회사 고객 자료를 이 저장소에 넣지 않는다(코드 · 주석 · 문서 · 그림 모두). 넣기 전에 `src` · `public` · `index.html`에서 원본 회사 이름을 검색해 0건인지 확인한다.
-- **배포 · push · GitHub 저장소 만들기는 사장님 승인 뒤에만.** 커밋도 요청이 있을 때만.
+- **배포 · push는 사장님 승인 뒤에만.** 커밋도 요청이 있을 때만.
+- 주소 = https://nuguliguli-sketch.github.io/theboda-check-app/ (저장소 `nuguliguli-sketch/theboda-check-app` 공개, 사장님 승인 2026-12-10 "그 주소로 올려"). 배포 = 커밋 뒤 `npm run deploy`(`scripts/deploy-pages.mjs` — 시험 · 빌드 뒤 `dist`만 `gh-pages` 가지로 올림). GitHub Actions 자동 배포는 쓰지 않는다(지금 로그인에 workflow 권한이 없음). 커밋 이메일은 이 저장소 설정의 GitHub noreply 주소(개인 메일을 공개 기록에 남기지 않게).
 - 내부 이름은 더보다 것만: 저장소(IndexedDB) `theboda-check`, 오프라인 저장본 `theboda-check-app-*` · `theboda-check-extra`, 파일 형식 `theboda-check-package` 판 1, zip 안 목록 `record.json`, 내보낸 파일 이름 `진단체크_<현장>_<날짜>_<HHMM>.zip`, 주소는 상대 경로(`base: './'`).
 - `record.json` 칸을 바꾸면 `PACKAGE_VERSION`을 올리고 예전 판 읽기를 남기며, `normalize()`와 사무실 도구(theboda-renovation `tools/` — 읽는 쪽) · docs/07 13장을 같이 맞춘다.
 
