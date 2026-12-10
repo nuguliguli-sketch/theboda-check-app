@@ -1,0 +1,16 @@
+{
+  "name": "더보다 진단 체크 기록",
+  "short_name": "진단 체크",
+  "description": "도면에서 자리를 누르고 사진·공정·결과를 남기는 더보다 진단 체크 현장 기록 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#f6f4ef",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
