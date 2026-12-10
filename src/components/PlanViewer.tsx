@@ -1,0 +1,274 @@
+/**
+ * 도면 보기: 두 손가락 확대·축소, 한 손가락 끌기, 마우스 휠, 두 번 톡 = 확대.
+ * placing 이면 한 번 톡 = 그 자리에 핀(끌거나 확대하는 동작은 핀으로 치지 않음).
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+
+export interface PlanPin {
+  id: string;
+  number: number;
+  x: number;
+  y: number;
+  hasPhoto: boolean;
+}
+
+interface Props {
+  src: string;
+  width: number;
+  height: number;
+  pins: PlanPin[];
+  selectedId?: string | null;
+  movingId?: string | null;
+  placing?: boolean;
+  onPlace?(x: number, y: number): void;
+  onPinTap?(id: string): void;
+  /** 이 값이 바뀌면 그 핀이 가운데 오게 */
+  focus?: { id: string; nonce: number } | null;
+  /** 이 값이 바뀌면 도면 전체가 보이게 다시 맞춤 */
+  resetKey?: string;
+  hint?: string;
+  label: string;
+}
+
+interface View {
+  s: number;
+  tx: number;
+  ty: number;
+}
+
+const TAP_SLOP = 10;
+const PIN_HIT = 24;
+
+export function PlanViewer(props: Props) {
+  const { width: W, height: H } = props;
+  const boxRef = useRef<HTMLDivElement>(null);
+  const view = useRef<View>({ s: 1, tx: 0, ty: 0 });
+  const size = useRef({ w: 0, h: 0 });
+  const fitted = useRef<string | null>(null);
+  const [, setTick] = useState(0);
+  const raf = useRef(0);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  const render = useCallback(() => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      setTick((t) => t + 1);
+    });
+  }, []);
+
+  const fitScale = () => {
+    const { w, h } = size.current;
+    if (!w || !h || !W || !H) return 1;
+    return Math.min(w / W, h / H) * 0.96;
+  };
+  const limits = () => {
+    const f = fitScale();
+    return { min: f * 0.5, max: Math.max(4, f * 8) };
+  };
+
+  const fit = useCallback(() => {
+    const { w, h } = size.current;
+    const s = fitScale();
+    view.current = { s, tx: (w - W * s) / 2, ty: (h - H * s) / 2 };
+    render();
+  }, [W, H, render]);
+
+  const zoomAt = useCallback(
+    (px: number, py: number, factor: number) => {
+      const v = view.current;
+      const { min, max } = limits();
+      const ns = Math.min(max, Math.max(min, v.s * factor));
+      const k = ns / v.s;
+      view.current = { s: ns, tx: px - (px - v.tx) * k, ty: py - (py - v.ty) * k };
+      render();
+    },
+    [render, W, H],
+  );
+
+  // 크기 재기 + 처음 한 번 맞춤
+  useLayoutEffect(() => {
+    const el = boxRef.current!;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const changed = r.width !== size.current.w || r.height !== size.current.h;
+      size.current = { w: r.width, h: r.height };
+      if (r.width && r.height && fitted.current !== (props.resetKey ?? '')) {
+        fitted.current = props.resetKey ?? '';
+        fit();
+      } else if (changed) render();
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [props.resetKey, fit, render]);
+
+  // 핀으로 이동
+  useEffect(() => {
+    const f = props.focus;
+    if (!f) return;
+    const pin = propsRef.current.pins.find((p) => p.id === f.id);
+    if (!pin) return;
+    const { w, h } = size.current;
+    const { max } = limits();
+    const s = Math.min(max, Math.max(view.current.s, fitScale() * 2.5));
+    view.current = { s, tx: w / 2 - pin.x * W * s, ty: h / 2 - pin.y * H * s };
+    render();
+  }, [props.focus?.nonce]);
+
+  // 손가락·마우스
+  useEffect(() => {
+    const el = boxRef.current!;
+    const pts = new Map<number, { x: number; y: number }>();
+    let gesture: { x0: number; y0: number; t0: number; moved: boolean; multi: boolean } | null = null;
+    let lastTap: { x: number; y: number; t: number } | null = null;
+    const local = (e: PointerEvent | WheelEvent) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* 끌다가 칸 밖으로 나가도 계속 받으려는 것 — 안 되어도 동작에는 지장 없음 */
+      }
+      const p = local(e);
+      pts.set(e.pointerId, p);
+      if (pts.size === 1) gesture = { x0: p.x, y0: p.y, t0: performance.now(), moved: false, multi: false };
+      else if (gesture) gesture.multi = true;
+    };
+    const onMove = (e: PointerEvent) => {
+      const prev = pts.get(e.pointerId);
+      if (!prev) return;
+      const p = local(e);
+      if (pts.size === 1) {
+        if (gesture && !gesture.moved && Math.hypot(p.x - gesture.x0, p.y - gesture.y0) > TAP_SLOP) gesture.moved = true;
+        const v = view.current;
+        view.current = { ...v, tx: v.tx + (p.x - prev.x), ty: v.ty + (p.y - prev.y) };
+        pts.set(e.pointerId, p);
+        render();
+        return;
+      }
+      if (pts.size === 2) {
+        const [a, b] = [...pts.entries()];
+        const other = a[0] === e.pointerId ? b[1] : a[1];
+        const prevMid = { x: (prev.x + other.x) / 2, y: (prev.y + other.y) / 2 };
+        const prevDist = Math.hypot(prev.x - other.x, prev.y - other.y) || 1;
+        const mid = { x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 };
+        const dist = Math.hypot(p.x - other.x, p.y - other.y) || 1;
+        pts.set(e.pointerId, p);
+        const v = view.current;
+        view.current = { ...v, tx: v.tx + (mid.x - prevMid.x), ty: v.ty + (mid.y - prevMid.y) };
+        zoomAt(mid.x, mid.y, dist / prevDist);
+        return;
+      }
+      pts.set(e.pointerId, p);
+    };
+    const tap = (px: number, py: number) => {
+      const pr = propsRef.current;
+      const v = view.current;
+      if (pr.placing) {
+        const ix = (px - v.tx) / v.s / W;
+        const iy = (py - v.ty) / v.s / H;
+        if (ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1) pr.onPlace?.(ix, iy);
+        return;
+      }
+      let best: { id: string; d: number } | null = null;
+      for (const pin of pr.pins) {
+        const d = Math.hypot(v.tx + pin.x * W * v.s - px, v.ty + pin.y * H * v.s - py);
+        if (d <= PIN_HIT && (!best || d < best.d)) best = { id: pin.id, d };
+      }
+      if (best) {
+        lastTap = null;
+        pr.onPinTap?.(best.id);
+        return;
+      }
+      const now = performance.now();
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(px - lastTap.x, py - lastTap.y) < 30) {
+        lastTap = null;
+        zoomAt(px, py, 2);
+      } else lastTap = { x: px, y: py, t: now };
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      const p = local(e);
+      pts.delete(e.pointerId);
+      if (gesture && pts.size === 0) {
+        const g = gesture;
+        gesture = null;
+        if (!g.multi && !g.moved && performance.now() - g.t0 < 800) tap(p.x, p.y);
+      }
+    };
+    const onCancel = (e: PointerEvent) => {
+      pts.delete(e.pointerId);
+      if (pts.size === 0) gesture = null;
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const p = local(e);
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      zoomAt(p.x, p.y, Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)));
+    };
+    const stop = (e: Event) => e.preventDefault();
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onCancel);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('gesturestart', stop);
+    el.addEventListener('contextmenu', stop);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onCancel);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', stop);
+      el.removeEventListener('contextmenu', stop);
+    };
+  }, [W, H, zoomAt, render]);
+
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  const v = view.current;
+  const center = () => ({ x: size.current.w / 2, y: size.current.h / 2 });
+  return (
+    <>
+      <div ref={boxRef} class={`plan${props.placing ? ' placing' : ''}`} role="application" aria-label={props.label}>
+        <img
+          class="sheet"
+          src={props.src}
+          alt=""
+          draggable={false}
+          style={{ width: `${W}px`, height: `${H}px`, transform: `translate(${v.tx}px, ${v.ty}px) scale(${v.s})` }}
+        />
+        {props.pins.map((p) => (
+          <span
+            key={p.id}
+            class={`pin${p.hasPhoto ? '' : ' nophoto'}${p.id === props.selectedId ? ' selected' : ''}${p.id === props.movingId ? ' moving' : ''}`}
+            style={{ left: `${v.tx + p.x * W * v.s}px`, top: `${v.ty + p.y * H * v.s}px` }}
+            aria-label={`핀 ${p.number}`}
+          >
+            {p.number}
+          </span>
+        ))}
+      </div>
+      {props.hint && <div class="plan-hint">{props.hint}</div>}
+      <div class="zoom-ctl">
+        <button type="button" aria-label="확대" onClick={() => zoomAt(center().x, center().y, 1.6)}>
+          +
+        </button>
+        <button type="button" aria-label="축소" onClick={() => zoomAt(center().x, center().y, 1 / 1.6)}>
+          −
+        </button>
+        <button type="button" class="fit" aria-label="도면 전체 보기" onClick={fit}>
+          전체
+        </button>
+      </div>
+    </>
+  );
+}

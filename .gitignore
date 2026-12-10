@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# 시험용 도면·사진(고객 자료) — 절대 올리지 않는다
+test-fixtures/
+*.zip
+.DS_Store
+test-output/

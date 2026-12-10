@@ -1,0 +1,197 @@
+/** 화면 공통 부품: 알림, 확인 창, 진행 표시, 아래에서 올라오는 칸. */
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+
+// ── 작은 저장소 ─────────────────────────────────────────
+function createStore<T>(initial: T) {
+  let value = initial;
+  const subs = new Set<(v: T) => void>();
+  return {
+    get: () => value,
+    set(v: T) {
+      value = v;
+      subs.forEach((f) => f(v));
+    },
+    use(): T {
+      const [v, setV] = useState(value);
+      useEffect(() => {
+        subs.add(setV);
+        setV(value);
+        return () => {
+          subs.delete(setV);
+        };
+      }, []);
+      return v;
+    },
+  };
+}
+
+// ── 알림(3초) ──────────────────────────────────────────
+const toastStore = createStore<{ id: number; text: string; error: boolean } | null>(null);
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function toast(text: string, error = false): void {
+  clearTimeout(toastTimer);
+  toastStore.set({ id: Date.now(), text, error });
+  toastTimer = setTimeout(() => toastStore.set(null), error ? 6000 : 3000);
+}
+export function ToastHost() {
+  const t = toastStore.use();
+  if (!t) return null;
+  return (
+    <div class={`toast${t.error ? ' error' : ''}`} role="status" aria-live="polite" key={t.id}>
+      {t.text}
+    </div>
+  );
+}
+
+export function errorText(e: unknown): string {
+  if (e instanceof Error && /[가-힣]/.test(e.message)) return e.message;
+  if (e instanceof DOMException && e.name === 'QuotaExceededError') return '기기 저장 공간이 부족해요. 지난 기록을 PC로 보낸 뒤 지워 주세요.';
+  return '처리하지 못했어요. 다시 해 주세요.';
+}
+
+// ── 확인 창 ─────────────────────────────────────────────
+interface ConfirmReq {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  /** 이 문장에 체크해야 진행(되돌릴 수 없는 삭제용) */
+  requireCheck?: string;
+  resolve(ok: boolean): void;
+}
+const confirmStore = createStore<ConfirmReq | null>(null);
+export function confirmDialog(opts: Omit<ConfirmReq, 'resolve'>): Promise<boolean> {
+  return new Promise((resolve) => confirmStore.set({ ...opts, resolve }));
+}
+export function ConfirmHost() {
+  const req = confirmStore.use();
+  const okRef = useRef<HTMLButtonElement>(null);
+  const [checked, setChecked] = useState(false);
+  const [checkError, setCheckError] = useState(false);
+  useEffect(() => {
+    setChecked(false);
+    setCheckError(false);
+    // 되돌릴 수 없는 일에는 처음 초점을 '그대로 두기'에
+    if (!req?.danger) okRef.current?.focus();
+  }, [req]);
+  if (!req) return null;
+  const close = (ok: boolean) => {
+    if (ok && req.requireCheck && !checked) {
+      setCheckError(true);
+      return;
+    }
+    confirmStore.set(null);
+    req.resolve(ok);
+  };
+  return (
+    <>
+      <div class="scrim dialog-scrim" onClick={() => close(false)} />
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title">
+        <h2 id="dlg-title">{req.title}</h2>
+        <p>{req.message}</p>
+        {req.requireCheck && (
+          <>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => {
+                  setChecked(e.currentTarget.checked);
+                  setCheckError(false);
+                }}
+              />
+              <span>{req.requireCheck}</span>
+            </label>
+            {checkError && <p class="field-error" style="margin:-12px 0 16px">위 문장을 확인하고 체크해 주세요.</p>}
+          </>
+        )}
+        <div class="btn-row">
+          <button class="btn btn-secondary" type="button" onClick={() => close(false)}>
+            {req.cancelLabel ?? '그대로 두기'}
+          </button>
+          <button ref={okRef} class={`btn ${req.danger ? 'btn-danger' : 'btn-primary'}`} type="button" onClick={() => close(true)}>
+            {req.confirmLabel}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ── 진행 표시 ───────────────────────────────────────────
+const busyStore = createStore<{ label: string; done: number; total: number } | null>(null);
+export function setBusy(label: string, done = 0, total = 0): void {
+  busyStore.set({ label, done, total });
+}
+export function clearBusy(): void {
+  busyStore.set(null);
+}
+/** 오래 걸리는 일을 진행 표시와 함께 실행. 오류는 알림으로 */
+export async function runBusy<T>(label: string, fn: (progress: (label: string, done: number, total: number) => void) => Promise<T>): Promise<T | undefined> {
+  setBusy(label);
+  try {
+    return await fn((l, d, t) => setBusy(l, d, t));
+  } catch (e) {
+    console.error(e);
+    toast(errorText(e), true);
+    return undefined;
+  } finally {
+    clearBusy();
+  }
+}
+export function BusyHost() {
+  const b = busyStore.use();
+  if (!b) return null;
+  const pct = b.total > 0 ? Math.round((b.done / b.total) * 100) : null;
+  return (
+    <>
+      <div class="scrim dialog-scrim" />
+      <div class="dialog" role="dialog" aria-modal="true" aria-live="polite">
+        <h2>{b.label}…</h2>
+        <p class="muted small" style="margin:0">
+          {pct === null ? '잠시만 기다려 주세요. 화면을 끄지 마세요.' : `${b.done} / ${b.total} · ${pct}% — 화면을 끄지 마세요.`}
+        </p>
+        <div class="progress" aria-hidden="true">
+          <div style={{ width: pct === null ? '30%' : `${pct}%` }} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ── 아래에서 올라오는 칸 ─────────────────────────────────
+export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: string }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') props.onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [props.onClose]);
+  return (
+    <>
+      <div class="scrim" onClick={props.onClose} />
+      <section class="sheet-panel" role="dialog" aria-modal="true">
+        <div class="inner">
+          <div class="sheet-head">
+            <h2>{props.title}</h2>
+            <button class="btn btn-secondary btn-sm" type="button" onClick={props.onClose}>
+              {props.closeLabel ?? '닫기'}
+            </button>
+          </div>
+          {props.children}
+        </div>
+      </section>
+    </>
+  );
+}
+
+export function Logo() {
+  return (
+    <a class="logo" href="#/" aria-label="더보다 진단 체크 기록 처음 화면">
+      <img src="./theboda-logo.svg" alt="더보다" />
+    </a>
+  );
+}
